@@ -23,9 +23,9 @@ const state = {
   advanceReceived: 0,
   autoRound: true,
   items: [
-    { id: 1, category: 'design', enabled: true, desc: 'UI/UX design — 12 screens & design system prototype', sac: '998314', qty: 1, unit: 'Lot', rate: 45000 },
-    { id: 2, category: 'development', enabled: true, desc: 'Web & mobile application development — Sprint 1', sac: '998314', qty: 40, unit: 'Hours', rate: 1200 },
-    { id: 3, category: 'marketing', enabled: true, desc: 'Performance marketing & brand growth campaign setup', sac: '998361', qty: 1, unit: 'Lot', rate: 25000 }
+    { id: 1, category: 'design', enabled: true, desc: 'UI/UX design — 12 screens & design system prototype', amount: 45000 },
+    { id: 2, category: 'development', enabled: true, desc: 'Web & mobile application development — Sprint 1', amount: 48000 },
+    { id: 3, category: 'marketing', enabled: true, desc: 'Performance marketing & brand growth campaign setup', amount: 25000 }
   ],
   installments: [
     { id: 1, label: 'Milestone 1 — Architecture & Wireframes (50%)', dueDate: '2026-10-15', amount: 59000, txn: 'UTR-HDFC-9928192' },
@@ -39,12 +39,12 @@ const state = {
 
 // Predefined service category templates for the checkbox menu
 const SERVICE_TEMPLATES = {
-  marketing: { desc: 'Performance marketing & brand growth campaign setup', sac: '998361', qty: 1, unit: 'Lot', rate: 25000 },
-  design: { desc: 'UI/UX design — 12 screens & design system prototype', sac: '998314', qty: 1, unit: 'Lot', rate: 45000 },
-  development: { desc: 'Web & mobile application development — Sprint 1', sac: '998314', qty: 40, unit: 'Hours', rate: 1200 },
-  automation: { desc: 'Workflow automation, CRM & API integrations', sac: '998314', qty: 1, unit: 'Lot', rate: 30000 },
-  '3d': { desc: '3D product visualization & motion assets', sac: '998399', qty: 1, unit: 'Lot', rate: 35000 },
-  drone: { desc: 'Drone surveillance & aerial mapping services', sac: '998399', qty: 1, unit: 'Lot', rate: 35000 }
+  marketing: { desc: 'Performance marketing & brand growth campaign setup', amount: 25000 },
+  design: { desc: 'UI/UX design — 12 screens & design system prototype', amount: 45000 },
+  development: { desc: 'Web & mobile application development — Sprint 1', amount: 48000 },
+  automation: { desc: 'Workflow automation, CRM & API integrations', amount: 30000 },
+  '3d': { desc: '3D product visualization & motion assets', amount: 35000 },
+  drone: { desc: 'Drone surveillance & aerial mapping services', amount: 35000 }
 };
 
 const STORAGE_KEY = 'apisomi_invoices_ledger_v2';
@@ -368,10 +368,7 @@ function attachEvents() {
             category: svc,
             enabled: true,
             desc: tpl.desc,
-            sac: tpl.sac,
-            qty: tpl.qty,
-            unit: tpl.unit,
-            rate: tpl.rate
+            amount: tpl.amount
           });
         }
         renderItemsTable();
@@ -387,10 +384,7 @@ function attachEvents() {
       category: 'custom',
       enabled: true,
       desc: 'Technical Services / Milestone Deliverable',
-      sac: '998314',
-      qty: 1,
-      unit: 'Lot',
-      rate: 10000
+      amount: 10000
     });
     renderItemsTable();
     updateLivePreview();
@@ -519,11 +513,7 @@ function renderItemsTable() {
     tr.innerHTML = `
       <td style="text-align: center; vertical-align: middle;"><input type="checkbox" ${isEnabled ? 'checked' : ''} data-field="enabled" data-idx="${idx}" title="Show on invoice"></td>
       <td><input type="text" value="${escapeHtml(item.desc)}" data-field="desc" data-idx="${idx}" placeholder="Deliverable / Milestone"></td>
-      <td><input type="text" value="${escapeHtml(item.sac)}" data-field="sac" data-idx="${idx}" class="mono"></td>
-      <td><input type="number" min="0" step="any" value="${item.qty}" data-field="qty" data-idx="${idx}"></td>
-      <td><input type="text" value="${escapeHtml(item.unit)}" data-field="unit" data-idx="${idx}" placeholder="Lot/Hrs"></td>
-      <td><input type="number" min="0" step="any" value="${item.rate}" data-field="rate" data-idx="${idx}"></td>
-      <td class="mono font-semibold" style="padding-top:10px;">₹ ${(item.qty * item.rate).toLocaleString('en-IN')}</td>
+      <td><input type="number" min="0" step="any" value="${item.amount}" data-field="amount" data-idx="${idx}" class="mono"></td>
       <td>
         <button type="button" class="btn-del-row" data-action="del-item" data-idx="${idx}" title="Delete item">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -550,14 +540,8 @@ function renderItemsTable() {
         return;
       }
       if (f === 'desc') state.items[idx].desc = e.target.value;
-      if (f === 'sac') state.items[idx].sac = e.target.value;
-      if (f === 'qty') state.items[idx].qty = parseFloat(e.target.value) || 0;
-      if (f === 'unit') state.items[idx].unit = e.target.value;
-      if (f === 'rate') state.items[idx].rate = parseFloat(e.target.value) || 0;
+      if (f === 'amount') state.items[idx].amount = parseFloat(e.target.value) || 0;
 
-      // Update total cell
-      const row = e.target.closest('tr');
-      row.children[6].textContent = `₹ ${(state.items[idx].qty * state.items[idx].rate).toLocaleString('en-IN')}`;
       updateLivePreview();
     });
   });
@@ -628,7 +612,7 @@ function renderInstallmentsTable() {
 function calculateFinancials() {
   const subtotal = state.items
     .filter(it => it.enabled !== false)
-    .reduce((acc, it) => acc + (it.qty * it.rate), 0);
+    .reduce((acc, it) => acc + (parseFloat(it.amount) || 0), 0);
   const discountAmount = (subtotal * state.discountPct) / 100;
   const taxableValue = Math.max(0, subtotal - discountAmount);
 
@@ -747,7 +731,7 @@ function updateLivePreview() {
   const activeItems = state.items.filter(it => it.enabled !== false);
   if (activeItems.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="7" style="text-align:center; color:#94a3b8; padding:10px;">No services selected. Check a service category above to show items on this invoice.</td>`;
+    tr.innerHTML = `<td colspan="3" style="text-align:center; color:#94a3b8; padding:10px;">No services selected. Check a service category above to show items on this invoice.</td>`;
     el.prevItemsTbody.appendChild(tr);
   } else {
     activeItems.forEach((item, idx) => {
@@ -755,11 +739,7 @@ function updateLivePreview() {
       tr.innerHTML = `
         <td style="color:#64748b; font-weight:600;">${idx + 1}</td>
         <td style="font-weight:600; color:#0f172a;">${escapeHtml(item.desc)}</td>
-        <td class="mono-cell" style="color:#64748b;">${escapeHtml(item.sac)}</td>
-        <td style="text-align: center;">${item.qty}</td>
-        <td style="text-align: center; color:#64748b;">${escapeHtml(item.unit)}</td>
-        <td style="text-align: right;" class="mono-cell">${formatINR(item.rate)}</td>
-        <td style="text-align: right; font-weight:600;" class="mono-cell">${formatINR(item.qty * item.rate)}</td>
+        <td style="text-align: right; font-weight:600;" class="mono-cell">${formatINR(item.amount)}</td>
       `;
       el.prevItemsTbody.appendChild(tr);
     });
@@ -1170,9 +1150,9 @@ function resetToDefaults() {
   state.advanceReceived = 0;
 
   state.items = [
-    { id: 1, category: 'design', enabled: true, desc: 'UI/UX design — 12 screens & design system prototype', sac: '998314', qty: 1, unit: 'Lot', rate: 45000 },
-    { id: 2, category: 'development', enabled: true, desc: 'Web & mobile application development — Sprint 1', sac: '998314', qty: 40, unit: 'Hours', rate: 1200 },
-    { id: 3, category: 'marketing', enabled: true, desc: 'Performance marketing & brand growth campaign setup', sac: '998361', qty: 1, unit: 'Lot', rate: 25000 }
+    { id: 1, category: 'design', enabled: true, desc: 'UI/UX design — 12 screens & design system prototype', amount: 45000 },
+    { id: 2, category: 'development', enabled: true, desc: 'Web & mobile application development — Sprint 1', amount: 48000 },
+    { id: 3, category: 'marketing', enabled: true, desc: 'Performance marketing & brand growth campaign setup', amount: 25000 }
   ];
 
   state.installments = [
