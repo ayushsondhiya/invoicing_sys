@@ -320,6 +320,15 @@
                   <input type="checkbox" data-service="drone">
                   <span>Drone Surveillance</span>
                 </label>
+                <label class="service-check-pill">
+                  <input type="checkbox" data-service="custom">
+                  <span>Custom</span>
+                </label>
+              </div>
+              <div id="customServiceAdder" class="custom-service-adder hidden">
+                <input type="text" id="customServiceDescInput" placeholder="Enter custom service / deliverable...">
+                <input type="number" id="customServiceAmtInput" placeholder="Amount (₹)" min="0" step="any" class="mono">
+                <button type="button" id="addCustomServiceBtn" class="btn btn-sm btn-primary">+ Add</button>
               </div>
             </div>
 

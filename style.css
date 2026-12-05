@@ -587,6 +587,26 @@ input:checked + .slider:before {
   border-color: var(--apisomi-blue);
   color: #ffffff;
 }
+.custom-service-adder {
+  display: grid;
+  grid-template-columns: 1fr 130px auto;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-app);
+}
+.custom-service-adder input {
+  background: var(--surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+.custom-service-adder input:focus {
+  outline: none;
+  border-color: var(--apisomi-blue);
+}
 
 /* Editor Table */
 .table-responsive {

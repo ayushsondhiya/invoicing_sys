@@ -171,6 +171,10 @@ const el = {
 
   // Dynamic tables & items
   serviceCategoryMenu: document.getElementById('serviceCategoryMenu'),
+  customServiceAdder: document.getElementById('customServiceAdder'),
+  customServiceDescInput: document.getElementById('customServiceDescInput'),
+  customServiceAmtInput: document.getElementById('customServiceAmtInput'),
+  addCustomServiceBtn: document.getElementById('addCustomServiceBtn'),
   itemsTableBody: document.getElementById('itemsTableBody'),
   installmentsTableBody: document.getElementById('installmentsTableBody'),
   addItemBtn: document.getElementById('addItemBtn'),
@@ -358,6 +362,16 @@ function attachEvents() {
       cb.addEventListener('change', (e) => {
         const svc = e.target.dataset.service;
         const checked = e.target.checked;
+        if (svc === 'custom') {
+          if (el.customServiceAdder) {
+            el.customServiceAdder.classList.toggle('hidden', !checked);
+            if (checked && el.customServiceDescInput) el.customServiceDescInput.focus();
+          }
+          state.items.filter(it => it.category === 'custom').forEach(it => { it.enabled = checked; });
+          renderItemsTable();
+          updateLivePreview();
+          return;
+        }
         const matching = state.items.filter(it => it.category === svc);
         if (matching.length > 0) {
           matching.forEach(it => { it.enabled = checked; });
@@ -376,6 +390,42 @@ function attachEvents() {
       });
     });
   }
+
+  // Custom Service Adder
+  const addCustomService = () => {
+    const desc = el.customServiceDescInput ? el.customServiceDescInput.value.trim() : '';
+    const amt = el.customServiceAmtInput ? (parseFloat(el.customServiceAmtInput.value) || 0) : 0;
+    if (!desc) {
+      if (el.customServiceDescInput) el.customServiceDescInput.focus();
+      return;
+    }
+    state.items.push({
+      id: Date.now(),
+      category: 'custom',
+      enabled: true,
+      desc,
+      amount: amt
+    });
+    if (el.customServiceDescInput) el.customServiceDescInput.value = '';
+    if (el.customServiceAmtInput) el.customServiceAmtInput.value = '';
+    renderItemsTable();
+    updateLivePreview();
+    if (el.customServiceDescInput) el.customServiceDescInput.focus();
+  };
+
+  if (el.addCustomServiceBtn) {
+    el.addCustomServiceBtn.addEventListener('click', addCustomService);
+  }
+  [el.customServiceDescInput, el.customServiceAmtInput].forEach(inp => {
+    if (inp) {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addCustomService();
+        }
+      });
+    }
+  });
 
   // Add Item
   el.addItemBtn.addEventListener('click', () => {
@@ -500,6 +550,15 @@ function syncServiceCategoryCheckboxes() {
   el.serviceCategoryMenu.querySelectorAll('input[type="checkbox"][data-service]').forEach(cb => {
     const svc = cb.dataset.service;
     const matching = state.items.filter(it => it.category === svc);
+    if (svc === 'custom') {
+      if (matching.length > 0) {
+        cb.checked = matching.some(it => it.enabled !== false);
+      }
+      if (el.customServiceAdder) {
+        el.customServiceAdder.classList.toggle('hidden', !cb.checked);
+      }
+      return;
+    }
     cb.checked = matching.some(it => it.enabled !== false);
   });
 }
