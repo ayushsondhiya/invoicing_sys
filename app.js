@@ -888,7 +888,7 @@ function updateLivePreview() {
   // Dynamic Scannable UPI QR Code
   renderUpiQrCode({
     upiId: el.bankUpi.value.trim(),
-    payeeName: el.bankAccName.value.trim() || 'Apisomi',
+    payeeName: el.bankAccName.value.trim() || 'Ayush Sondhiya',
     amount: calc.balanceDue > 0 ? calc.balanceDue.toFixed(2) : calc.grandTotal.toFixed(2),
     note: el.invNumber.value.trim() || 'Invoice'
   });
@@ -897,7 +897,7 @@ function updateLivePreview() {
 let lastQrPayload = '';
 function renderUpiQrCode({ upiId, payeeName, amount, note }) {
   if (!el.upiQrContainer || typeof QRCode === 'undefined') return;
-  const pa = upiId || 'apisomi@okhdfcbank';
+  const pa = upiId || 'sanjusondhiya16@oksbi';
   const payload = `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(payeeName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
   if (payload === lastQrPayload) return;
   lastQrPayload = payload;
