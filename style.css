@@ -962,10 +962,50 @@ input.input-duplicate {
 
 /* Installments Table in paper */
 .installments-table {
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 .installments-table thead th {
   background: #f8fafc;
+}
+.installment-remaining-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid var(--apisomi-blue);
+  padding: 6px 10px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  color: #334155;
+  margin-bottom: 14px;
+}
+.installment-remaining-bar.is-settled {
+  border-left-color: #10b981;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.installment-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(17, 24, 39, 0.7);
+  border: 1px solid var(--border-app);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+}
+.installment-summary-strip span {
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+.installment-summary-strip .text-paid {
+  color: #34d399;
+}
+.installment-summary-strip .text-remaining {
+  color: #fbbf24;
 }
 .empty-txn-slot {
   display: inline-block;

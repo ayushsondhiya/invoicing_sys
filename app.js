@@ -28,9 +28,9 @@ const state = {
     { id: 3, category: 'marketing', enabled: true, desc: 'Performance marketing & brand growth campaign setup', amount: 25000 }
   ],
   installments: [
-    { id: 1, label: 'Milestone 1 — Architecture & Wireframes (50%)', dueDate: '2026-10-15', amount: 59000, txn: 'UTR-HDFC-9928192' },
-    { id: 2, label: 'Milestone 2 — Design Sign-off & Sprint 1 (30%)', dueDate: '2026-10-25', amount: 35400, txn: '' },
-    { id: 3, label: 'Milestone 3 — Production Handover (20%)', dueDate: '2026-11-15', amount: 23600, txn: '' }
+    { id: 1, label: 'Milestone 1 — Architecture & Wireframes (50%)', dueDate: '2026-10-15', amount: 59000, txn: 'UTR-HDFC-9928192', paid: true },
+    { id: 2, label: 'Milestone 2 — Design Sign-off & Sprint 1 (30%)', dueDate: '2026-10-25', amount: 35400, txn: '', paid: false },
+    { id: 3, label: 'Milestone 3 — Production Handover (20%)', dueDate: '2026-11-15', amount: 23600, txn: '', paid: false }
   ],
   ledger: [],
   usedInvoiceNumbers: new Set(),
@@ -212,6 +212,10 @@ const el = {
   addCustomServiceBtn: document.getElementById('addCustomServiceBtn'),
   itemsTableBody: document.getElementById('itemsTableBody'),
   installmentsTableBody: document.getElementById('installmentsTableBody'),
+  editorTotalAmt: document.getElementById('editorTotalAmt'),
+  editorPaidAmt: document.getElementById('editorPaidAmt'),
+  editorRemainingAmt: document.getElementById('editorRemainingAmt'),
+  prevInstallmentSummaryBar: document.getElementById('prevInstallmentSummaryBar'),
   addItemBtn: document.getElementById('addItemBtn'),
   addInstallmentBtn: document.getElementById('addInstallmentBtn'),
 
@@ -485,7 +489,8 @@ function attachEvents() {
       label: `Milestone ${state.installments.length + 1}`,
       dueDate: el.invDueDate.value,
       amount: 0,
-      txn: ''
+      txn: '',
+      paid: false
     });
     renderInstallmentsTable();
     updateLivePreview();
@@ -662,11 +667,17 @@ function renderItemsTable() {
 }
 
 // Render Installments in Form
+function isInstallmentPaid(inst) {
+  return Boolean(inst && (inst.paid || (inst.txn && inst.txn.trim().length > 0)));
+}
+
 function renderInstallmentsTable() {
   el.installmentsTableBody.innerHTML = '';
   state.installments.forEach((inst, idx) => {
+    const paid = isInstallmentPaid(inst);
     const tr = document.createElement('tr');
     tr.innerHTML = `
+      <td style="text-align: center; vertical-align: middle;"><input type="checkbox" ${paid ? 'checked' : ''} data-field="paid" data-idx="${idx}" title="Mark installment as Paid"></td>
       <td><input type="text" value="${escapeHtml(inst.label)}" data-field="label" data-idx="${idx}" placeholder="e.g. Milestone 1"></td>
       <td><input type="date" value="${inst.dueDate || ''}" data-field="dueDate" data-idx="${idx}"></td>
       <td><input type="number" min="0" step="any" value="${inst.amount}" data-field="amount" data-idx="${idx}"></td>
@@ -684,13 +695,22 @@ function renderInstallmentsTable() {
   });
 
   el.installmentsTableBody.querySelectorAll('input').forEach(input => {
-    input.addEventListener('input', (e) => {
+    const eventType = input.type === 'checkbox' ? 'change' : 'input';
+    input.addEventListener(eventType, (e) => {
       const idx = e.target.dataset.idx;
       const f = e.target.dataset.field;
+      if (f === 'paid') {
+        state.installments[idx].paid = e.target.checked;
+      }
       if (f === 'label') state.installments[idx].label = e.target.value;
       if (f === 'dueDate') state.installments[idx].dueDate = e.target.value;
       if (f === 'amount') state.installments[idx].amount = parseFloat(e.target.value) || 0;
-      if (f === 'txn') state.installments[idx].txn = e.target.value;
+      if (f === 'txn') {
+        state.installments[idx].txn = e.target.value;
+        state.installments[idx].paid = e.target.value.trim().length > 0;
+        const rowCb = e.target.closest('tr').querySelector('input[data-field="paid"]');
+        if (rowCb) rowCb.checked = state.installments[idx].paid;
+      }
       updateLivePreview();
     });
   });
@@ -742,7 +762,14 @@ function calculateFinancials() {
     roundOff = grandTotal - rawGrandTotal;
   }
 
-  const effectiveAdvance = state.isFinalPaid ? grandTotal : state.advanceReceived;
+  const paidInstallments = state.installments.filter(isInstallmentPaid);
+  const paidInstallmentsTotal = paidInstallments.reduce((acc, it) => acc + (parseFloat(it.amount) || 0), 0);
+  const paidInstallmentsCount = paidInstallments.length;
+  const pendingInstallmentsCount = Math.max(0, state.installments.length - paidInstallmentsCount);
+
+  const effectiveAdvance = state.isFinalPaid
+    ? grandTotal
+    : Math.min(grandTotal, paidInstallmentsTotal + state.advanceReceived);
   const balanceDue = Math.max(0, grandTotal - effectiveAdvance);
 
   return {
@@ -758,6 +785,9 @@ function calculateFinancials() {
     totalTax,
     roundOff,
     grandTotal,
+    paidInstallmentsTotal,
+    paidInstallmentsCount,
+    pendingInstallmentsCount,
     advanceReceived: effectiveAdvance,
     balanceDue
   };
@@ -852,6 +882,7 @@ function updateLivePreview() {
     state.installments.forEach(inst => {
       const tr = document.createElement('tr');
       const hasTxn = inst.txn && inst.txn.trim().length > 0;
+      const paid = isInstallmentPaid(inst);
       tr.innerHTML = `
         <td style="font-weight:600; color:#0f172a;">${escapeHtml(inst.label || 'Tranche')}</td>
         <td style="color:#64748b;">${formatApisomiDate(inst.dueDate)}</td>
@@ -859,11 +890,34 @@ function updateLivePreview() {
         <td style="text-align: center;">
           ${hasTxn
           ? `<span class="txn-ref-badge">${escapeHtml(inst.txn)}</span>`
-          : `<span class="empty-txn-slot">Pending Txn / UTR</span>`}
+          : (paid
+            ? `<span class="txn-ref-badge">Paid</span>`
+            : `<span class="empty-txn-slot">Pending Txn / UTR</span>`)}
         </td>
       `;
       el.prevInstallmentsTbody.appendChild(tr);
     });
+  }
+
+  // Update Editor & Preview Installment Payment Summary (Paid vs Remaining)
+  if (el.editorTotalAmt) el.editorTotalAmt.textContent = `₹ ${formatINR(calc.grandTotal)}`;
+  if (el.editorPaidAmt) el.editorPaidAmt.textContent = `₹ ${formatINR(calc.advanceReceived)}`;
+  if (el.editorRemainingAmt) el.editorRemainingAmt.textContent = `₹ ${formatINR(calc.balanceDue)}`;
+
+  if (el.prevInstallmentSummaryBar) {
+    const isSettled = state.isFinalPaid || calc.balanceDue <= 0;
+    el.prevInstallmentSummaryBar.classList.toggle('is-settled', isSettled);
+    if (isSettled) {
+      el.prevInstallmentSummaryBar.innerHTML = `
+        <span><strong>Payment Status:</strong> Paid in Full (₹ ${formatINR(calc.grandTotal)})</span>
+        <span><strong>Remaining Balance:</strong> ₹ 0.00</span>
+      `;
+    } else {
+      el.prevInstallmentSummaryBar.innerHTML = `
+        <span><strong>Paid so far:</strong> ₹ ${formatINR(calc.advanceReceived)} (${calc.paidInstallmentsCount}/${state.installments.length} installments)</span>
+        <span><strong>Amount Remaining:</strong> ₹ ${formatINR(calc.balanceDue)} (${calc.pendingInstallmentsCount} pending)</span>
+      `;
+    }
   }
 
   // Summary Calculations
@@ -1256,9 +1310,9 @@ function resetToDefaults() {
   ];
 
   state.installments = [
-    { id: 1, label: 'Milestone 1 — Architecture & Wireframes (50%)', dueDate: '2026-10-15', amount: 59000, txn: 'UTR-HDFC-9928192' },
-    { id: 2, label: 'Milestone 2 — Design Sign-off & Sprint 1 (30%)', dueDate: '2026-10-25', amount: 35400, txn: '' },
-    { id: 3, label: 'Milestone 3 — Production Handover (20%)', dueDate: '2026-11-15', amount: 23600, txn: '' }
+    { id: 1, label: 'Milestone 1 — Architecture & Wireframes (50%)', dueDate: '2026-10-15', amount: 59000, txn: 'UTR-HDFC-9928192', paid: true },
+    { id: 2, label: 'Milestone 2 — Design Sign-off & Sprint 1 (30%)', dueDate: '2026-10-25', amount: 35400, txn: '', paid: false },
+    { id: 3, label: 'Milestone 3 — Production Handover (20%)', dueDate: '2026-11-15', amount: 23600, txn: '', paid: false }
   ];
 
   computeInvoiceNumber();
