@@ -33,6 +33,9 @@ const state = {
     { id: 3, label: 'Milestone 3 — Production Handover (20%)', dueDate: '2026-11-15', amount: 23600, txn: '' }
   ],
   ledger: [],
+  usedInvoiceNumbers: new Set(),
+  sheetNumbersLoaded: false,
+  isCheckingSheet: false,
   gsheetWebhookUrl: localStorage.getItem('apisomi_gsheet_webhook') || 'https://script.google.com/macros/s/AKfycbzXIOAA8Guo9nXkKAle7wlg_Wd5wwAQWkWE8bmHhnz13EEDukbhVKAvBzQq7P-h29kf/exec',
   gsheetDirectUrl: localStorage.getItem('apisomi_gsheet_direct') || 'https://docs.google.com/spreadsheets/d/1fubQ-v4GZixmfQOOV2VnrJtoUDNjsSM-wdmwwXwkrQk/edit?usp=sharing'
 };
@@ -77,6 +80,19 @@ function doPost(e) {
       sheet.setFrozenRows(1);
     }
     
+    // Prevent duplicate invoice numbers in Sheet
+    var incomingNo = String(data.invoiceNo || "").trim().toUpperCase();
+    var lastRow = sheet.getLastRow();
+    if (incomingNo && lastRow > 1) {
+      var existing = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (var i = 0; i < existing.length; i++) {
+        if (String(existing[i][0] || "").trim().toUpperCase() === incomingNo) {
+          return ContentService.createTextOutput(JSON.stringify({ status: "duplicate", message: "Invoice number already exists: " + incomingNo }))
+            .setMimeType(ContentService.MimeType.JSON);
+        }
+      }
+    }
+
     // Append new invoice row
     sheet.appendRow([
       data.invoiceNo || "", data.invoiceDate || "", data.dueDate || "", data.projectCode || "", data.projectName || "",
@@ -95,8 +111,26 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Apisomi Invoicing Webhook is Active!" }))
-    .setMimeType(ContentService.MimeType.JSON);
+  try {
+    var sheet = getSheet();
+    var lastRow = sheet.getLastRow();
+    var used = [];
+    if (lastRow > 1) {
+      var vals = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (var i = 0; i < vals.length; i++) {
+        var inv = String(vals[i][0] || "").trim();
+        if (inv) used.push(inv);
+      }
+    }
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "success",
+      message: "Apisomi Invoicing Webhook is Active!",
+      usedInvoiceNumbers: used
+    })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
 }`;
 
 // DOM Elements
@@ -108,6 +142,7 @@ const el = {
   projectCode: document.getElementById('projectCode'),
   invSeq: document.getElementById('invSeq'),
   invNumber: document.getElementById('invNumber'),
+  invDuplicateStatus: document.getElementById('invDuplicateStatus'),
   invDate: document.getElementById('invDate'),
   invDueDate: document.getElementById('invDueDate'),
   docVersion: document.getElementById('docVersion'),
@@ -284,6 +319,7 @@ function init() {
   renderInstallmentsTable();
   attachEvents();
   updateLivePreview();
+  crossCheckSheetOnStartup();
 }
 
 // Compute standard document number and PDF filename
@@ -301,6 +337,8 @@ function computeInvoiceNumber() {
     ? `Apisomi_${proj}_Final_Paid_Invoice_${seq}.pdf`
     : `Apisomi_${proj}_Invoice_${seq}.pdf`;
   el.fileNamePreview.textContent = pdfName;
+
+  checkInvoiceNumberDuplicateUI();
 }
 
 // Event Listeners
@@ -914,6 +952,9 @@ function renderUpiQrCode({ upiId, payeeName, amount, note }) {
 
 // PDF Export & Automatic Logging
 async function exportPdfAndLog() {
+  const okToProceed = await ensureUniqueInvoiceNumberBeforeAction();
+  if (!okToProceed) return;
+
   const calc = calculateFinancials();
   const proj = (el.projectCode.value.trim() || 'PROJECT').toUpperCase();
   const seq = (el.invSeq.value.trim() || '01');
@@ -1310,6 +1351,170 @@ function initGoogleSheetSync() {
   updateGoogleSheetStatusUI();
 }
 
+function getAllUsedInvoiceNumbers() {
+  const combined = new Set(state.usedInvoiceNumbers);
+  state.ledger.forEach(r => {
+    if (r && r.invoiceNo) combined.add(String(r.invoiceNo).trim().toUpperCase());
+  });
+  return combined;
+}
+
+function isInvoiceNumberUsed(invNo) {
+  if (!invNo) return false;
+  return getAllUsedInvoiceNumbers().has(String(invNo).trim().toUpperCase());
+}
+
+function getNextAvailableSeq(projectCode) {
+  const proj = (projectCode || 'PROJECT').trim().toUpperCase();
+  const used = getAllUsedInvoiceNumbers();
+  let n = 1;
+  while (n < 10000) {
+    const seq = String(n).padStart(2, '0');
+    const candidate = `APS-INV-${proj}-${seq}`;
+    if (!used.has(candidate)) return seq;
+    n++;
+  }
+  return String(Date.now()).slice(-4);
+}
+
+function extractSheetId(url) {
+  if (!url) return '';
+  const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return m ? m[1] : '';
+}
+
+async function fetchUsedInvoiceNumbersFromSheet() {
+  if (!state.gsheetWebhookUrl && !state.gsheetDirectUrl) return false;
+  state.isCheckingSheet = true;
+  checkInvoiceNumberDuplicateUI();
+
+  const fetched = new Set();
+  let loaded = false;
+
+  // 1. Try Apps Script doGet (returns usedInvoiceNumbers when updated script is deployed)
+  if (state.gsheetWebhookUrl) {
+    try {
+      const res = await fetch(state.gsheetWebhookUrl, { method: 'GET', cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.usedInvoiceNumbers)) {
+          data.usedInvoiceNumbers.forEach(n => {
+            const clean = String(n || '').trim().toUpperCase();
+            if (clean && clean !== 'INVOICE NO') fetched.add(clean);
+          });
+          loaded = true;
+        }
+      }
+    } catch (err) {
+      console.warn('Apps Script GET check skipped:', err);
+    }
+  }
+
+  // 2. Fallback: Read Column A directly via Google Sheets GViz endpoint (works if sheet is view-shared)
+  if (!loaded && state.gsheetDirectUrl) {
+    const sheetId = extractSheetId(state.gsheetDirectUrl);
+    if (sheetId) {
+      try {
+        const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&tq=${encodeURIComponent('SELECT A')}`;
+        const res = await fetch(gvizUrl, { cache: 'no-store' });
+        if (res.ok) {
+          const text = await res.text();
+          const jsonMatch = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[1]);
+            const rows = (parsed.table && parsed.table.rows) || [];
+            rows.forEach(r => {
+              const cell = r.c && r.c[0] && r.c[0].v;
+              const clean = String(cell || '').trim().toUpperCase();
+              if (clean && clean !== 'INVOICE NO') fetched.add(clean);
+            });
+            loaded = true;
+          }
+        }
+      } catch (err) {
+        console.warn('Google Sheet GViz read skipped:', err);
+      }
+    }
+  }
+
+  if (loaded) {
+    state.usedInvoiceNumbers = fetched;
+    state.sheetNumbersLoaded = true;
+  }
+  state.isCheckingSheet = false;
+  checkInvoiceNumberDuplicateUI();
+  return loaded;
+}
+
+async function crossCheckSheetOnStartup() {
+  const loaded = await fetchUsedInvoiceNumbersFromSheet();
+  const currentInv = el.invNumber.value.trim();
+  if (isInvoiceNumberUsed(currentInv)) {
+    const proj = (el.projectCode.value.trim() || 'PROJECT').toUpperCase();
+    const nextSeq = getNextAvailableSeq(proj);
+    el.invSeq.value = nextSeq;
+    computeInvoiceNumber();
+    updateLivePreview();
+    const source = loaded ? 'Google Sheet' : 'local ledger';
+    showToast(`Invoice ${currentInv} was already used in ${source} — auto-selected ${el.invNumber.value}`);
+  }
+}
+
+function checkInvoiceNumberDuplicateUI() {
+  if (!el.invDuplicateStatus || !el.invNumber) return;
+  const invNum = el.invNumber.value.trim();
+  const isDup = isInvoiceNumberUsed(invNum);
+
+  el.invNumber.classList.toggle('input-duplicate', isDup);
+
+  if (isDup) {
+    const proj = (el.projectCode.value.trim() || 'PROJECT').toUpperCase();
+    const nextSeq = getNextAvailableSeq(proj);
+    el.invDuplicateStatus.className = 'inv-dup-status is-duplicate';
+    el.invDuplicateStatus.innerHTML = `
+      <span>⚠ Already used</span>
+      <button type="button" class="btn-use-next" id="useNextInvSeqBtn">Use ${nextSeq}</button>
+    `;
+    const btn = document.getElementById('useNextInvSeqBtn');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        el.invSeq.value = nextSeq;
+        computeInvoiceNumber();
+        updateLivePreview();
+      });
+    }
+  } else if (state.isCheckingSheet) {
+    el.invDuplicateStatus.className = 'inv-dup-status is-checking';
+    el.invDuplicateStatus.textContent = 'Checking Google Sheet...';
+  } else if (state.sheetNumbersLoaded) {
+    el.invDuplicateStatus.className = 'inv-dup-status is-unique';
+    el.invDuplicateStatus.textContent = '✓ Unique — verified with Google Sheet';
+  } else {
+    el.invDuplicateStatus.className = 'inv-dup-status hidden';
+    el.invDuplicateStatus.textContent = '';
+  }
+}
+
+async function ensureUniqueInvoiceNumberBeforeAction() {
+  await fetchUsedInvoiceNumbersFromSheet();
+  const currentInv = el.invNumber.value.trim();
+  if (!isInvoiceNumberUsed(currentInv)) return true;
+
+  const proj = (el.projectCode.value.trim() || 'PROJECT').toUpperCase();
+  const nextSeq = getNextAvailableSeq(proj);
+  const nextInv = `APS-INV-${proj}-${nextSeq}`;
+  const proceed = confirm(
+    `Invoice number ${currentInv} is already used in your Google Sheet / Ledger!\n\n` +
+    `Click OK to switch to the next unused number (${nextInv}) and continue, or Cancel to edit manually.`
+  );
+  if (!proceed) return false;
+
+  el.invSeq.value = nextSeq;
+  computeInvoiceNumber();
+  updateLivePreview();
+  return true;
+}
+
 function updateGoogleSheetStatusUI() {
   const isConnected = Boolean(state.gsheetWebhookUrl && state.gsheetWebhookUrl.trim());
   if (isConnected) {
@@ -1421,6 +1626,10 @@ async function pushToGoogleSheet(record) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(record)
     });
+    if (record && record.invoiceNo) {
+      state.usedInvoiceNumbers.add(String(record.invoiceNo).trim().toUpperCase());
+      checkInvoiceNumberDuplicateUI();
+    }
     return true;
   } catch (err) {
     console.error('Google Sheet push error:', err);
@@ -1433,6 +1642,9 @@ async function handleManualSheetUpdate() {
     openGsheetModal();
     return;
   }
+
+  const okToProceed = await ensureUniqueInvoiceNumberBeforeAction();
+  if (!okToProceed) return;
 
   const calc = calculateFinancials();
   const proj = (el.projectCode.value.trim() || 'PROJECT').toUpperCase();

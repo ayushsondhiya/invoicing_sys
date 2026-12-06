@@ -526,6 +526,52 @@ input:checked + .slider:before {
   border-radius: 4px;
 }
 
+/* Invoice Number Duplicate Check Status */
+input.input-duplicate {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+}
+.inv-dup-status {
+  margin-top: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.inv-dup-status.is-duplicate {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+.inv-dup-status.is-unique {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+.inv-dup-status.is-checking {
+  background: rgba(0, 102, 255, 0.12);
+  border: 1px solid rgba(0, 102, 255, 0.3);
+  color: #93c5fd;
+}
+.btn-use-next {
+  background: var(--apisomi-blue);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-use-next:hover {
+  background: var(--apisomi-blue-hover);
+}
+
 /* Service Category Checkbox Menu */
 .service-selector-box {
   background: rgba(17, 24, 39, 0.55);
